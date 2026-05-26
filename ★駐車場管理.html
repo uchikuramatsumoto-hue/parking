@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>🅿️ 駐車場管理</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Yu Gothic UI', sans-serif;
+      background: #f0f0ed;
+      min-height: 100vh;
+      padding: 12px;
+    }
+    .app { max-width: 480px; margin: 0 auto; }
+    .header {
+      background: #fff; border-radius: 16px; padding: 14px 16px;
+      margin-bottom: 10px; display: flex; align-items: center;
+      justify-content: space-between; box-shadow: 0 1px 4px rgba(0,0,0,0.07);
+    }
+    .header-title { font-size: 16px; font-weight: 700; color: #1a1a18; }
+    .header-sub { font-size: 11px; color: #999; margin-top: 2px; }
+    .sync-badge {
+      display: flex; align-items: center; gap: 5px; font-size: 11px; color: #888;
+      background: #f5f5f2; padding: 5px 10px; border-radius: 20px; white-space: nowrap;
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: #22c987; flex-shrink: 0; }
+    .dot.syncing { background: #f5a623; animation: blink 0.8s infinite; }
+    .dot.error { background: #e74c3c; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.2} }
+    .card {
+      background: #fff; border-radius: 16px; padding: 14px 16px;
+      margin-bottom: 10px; box-shadow: 0 1px 4px rgba(0,0,0,0.07);
+    }
+    .card label { font-size: 12px; color: #666; display: block; margin-bottom: 5px; }
+    .card input {
+      width: 100%; font-size: 14px; padding: 9px 12px;
+      border: 1.5px solid #e0dfd8; border-radius: 10px;
+      background: #faf9f5; color: #1a1a18; outline: none; font-family: inherit;
+    }
+    .card input:focus { border-color: #4a90d9; background: #fff; }
+    .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+    .stat { background: #fff; border-radius: 14px; padding: 12px 14px; box-shadow: 0 1px 4px rgba(0,0,0,0.07); }
+    .stat-label { font-size: 11px; color: #999; margin-bottom: 3px; }
+    .stat-num { font-size: 26px; font-weight: 700; }
+    .stat-num.free { color: #22c987; }
+    .stat-num.used { color: #e8613c; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+    .slot {
+      background: #fff; border-radius: 16px; padding: 14px 13px 12px;
+      cursor: pointer; border: 2px solid transparent;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.07); transition: transform 0.12s;
+      -webkit-tap-highlight-color: transparent; user-select: none;
+    }
+    .slot:active { transform: scale(0.95); }
+    .slot.free { border-color: #22c987; background: #f4fdf8; }
+    .slot.used { border-color: #e8613c; background: #fdf4f1; }
+    .slot-top { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 8px; }
+    .slot-name { font-size: 15px; font-weight: 700; color: #1a1a18; }
+    .pill { font-size: 10px; font-weight: 700; padding: 3px 8px; border-radius: 20px; }
+    .pill.free { background: #d4f7e8; color: #0a7a4e; }
+    .pill.used { background: #fde0d6; color: #9e3519; }
+    .slot-icon { font-size: 32px; margin-bottom: 6px; line-height: 1; }
+    .slot-user { font-size: 12px; color: #555; min-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .slot-time { font-size: 11px; color: #aaa; min-height: 16px; }
+    .del-btn {
+      margin-top: 8px; width: 100%; border: none; background: transparent;
+      color: #ccc; font-size: 11px; cursor: pointer; padding: 4px;
+      border-radius: 8px; font-family: inherit;
+    }
+    .del-btn:active { background: #fde0d6; color: #e8613c; }
+    .add-btn {
+      width: 100%; padding: 13px; border: 2px dashed #ccc; border-radius: 16px;
+      background: transparent; color: #aaa; font-size: 14px; cursor: pointer;
+      font-family: inherit; display: flex; align-items: center; justify-content: center;
+      gap: 6px; margin-bottom: 12px;
+    }
+    .error-banner {
+      background: #fde0d6; color: #9e3519; border-radius: 12px;
+      padding: 12px 14px; font-size: 13px; margin-bottom: 10px;
+      display: none; line-height: 1.6;
+    }
+    .error-banner.show { display: block; }
+    .last-sync { text-align: center; font-size: 11px; color: #bbb; padding-bottom: 8px; }
+    .overlay {
+      position: fixed; inset: 0; background: rgba(255,255,255,0.65);
+      display: none; align-items: center; justify-content: center;
+      font-size: 14px; color: #666; z-index: 99;
+    }
+    .overlay.show { display: flex; }
+  </style>
+</head>
+<body>
+<div class="overlay" id="overlay">⏳ 更新中...</div>
+<div class="app">
+  <div class="header">
+    <div>
+      <div class="header-title">🅿️ 駐車場管理ボード</div>
+      <div class="header-sub">タップで使用状況を切り替え</div>
+    </div>
+    <div class="sync-badge">
+      <span class="dot" id="dot"></span>
+      <span id="syncText">起動中...</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <label>👤 担当者名（操作前に入力してください）</label>
+    <input type="text" id="staffName" placeholder="例：田中" maxlength="12" />
+  </div>
+
+  <div class="error-banner" id="errorBanner"></div>
+
+  <div class="stats">
+    <div class="stat"><div class="stat-label">✅ 空き</div><div class="stat-num free" id="freeCount">—</div></div>
+    <div class="stat"><div class="stat-label">🚗 使用中</div><div class="stat-num used" id="usedCount">—</div></div>
+  </div>
+
+  <div class="grid" id="slotGrid"></div>
+  <button class="add-btn" onclick="addSlot()">＋ 枠を追加</button>
+  <div class="last-sync" id="lastSync"></div>
+</div>
+
+<script>
+const STORAGE_KEY = 'parkingSlots';
+let slots = [];
+let busy  = false;
+
+const DEFAULT_SLOTS = [
+  {id:1,name:"A",used:false,user:"",time:""},
+  {id:2,name:"B",used:false,user:"",time:""},
+  {id:3,name:"C",used:false,user:"",time:""},
+  {id:4,name:"D",used:false,user:"",time:""},
+];
+
+const fmtT = iso => iso ? new Date(iso).toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'}) : '';
+
+function setDot(s){
+  document.getElementById('dot').className='dot'+(s==='ok'?'':' '+s);
+  document.getElementById('syncText').textContent=s==='ok'?'保存済み':s==='syncing'?'保存中...':'エラー';
+}
+function showErr(msg){
+  const el=document.getElementById('errorBanner');
+  el.innerHTML='⚠️ '+msg; el.classList.add('show');
+  setTimeout(()=>el.classList.remove('show'),6000);
+}
+function setLastSync(){
+  document.getElementById('lastSync').textContent='最終更新: '+
+    new Date().toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+}
+
+function render(){
+  const grid=document.getElementById('slotGrid');
+  document.getElementById('freeCount').textContent=slots.filter(s=>!s.used).length;
+  document.getElementById('usedCount').textContent=slots.filter(s=>s.used).length;
+  grid.innerHTML='';
+  slots.forEach(sl=>{
+    const d=document.createElement('div');
+    d.className='slot '+(sl.used?'used':'free');
+    d.innerHTML=`
+      <div class="slot-top">
+        <span class="slot-name">${sl.name}</span>
+        <span class="pill ${sl.used?'used':'free'}">${sl.used?'使用中':'空き'}</span>
+      </div>
+      <div class="slot-icon">${sl.used?'🚗':'⬜'}</div>
+      <div class="slot-user">${sl.used?(sl.user||'担当者'):'　'}</div>
+      <div class="slot-time">${sl.used&&sl.time?fmtT(sl.time)+' から':'　'}</div>
+      `;
+    d.addEventListener('click',()=>toggleSlot(sl.id));
+    grid.appendChild(d);
+  });
+}
+
+function loadSlots(){
+  try{
+    const stored=localStorage.getItem(STORAGE_KEY);
+    slots=stored?JSON.parse(stored):DEFAULT_SLOTS;
+    render(); setDot('ok'); setLastSync();
+  }catch(e){
+    slots=DEFAULT_SLOTS;
+    render(); setDot('error');
+    showErr('ローカルストレージの読み込み失敗');
+  }
+}
+
+function save(){
+  busy=true; document.getElementById('overlay').classList.add('show'); setDot('syncing');
+  try{
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(slots));
+    setDot('ok'); setLastSync();
+  }catch(e){
+    setDot('error'); showErr('保存失敗: '+e.message);
+  }finally{
+    busy=false; document.getElementById('overlay').classList.remove('show');
+  }
+}
+
+function toggleSlot(id){
+  if(busy)return;
+  const sl=slots.find(s=>s.id===id); if(!sl)return;
+  const name=document.getElementById('staffName').value.trim()||'担当者';
+  sl.used=!sl.used; sl.user=sl.used?name:''; sl.time=sl.used?new Date().toISOString():'';
+  render(); save();
+}
+
+function addSlot(){
+  if(busy)return;
+  const nid=slots.length>0?Math.max(...slots.map(s=>s.id))+1:1;
+  slots.push({id:nid,name:'P'+nid,used:false,user:'',time:''});
+  render(); save();
+}
+
+function deleteSlot(id){
+  if(busy)return;
+  slots=slots.filter(s=>s.id!==id); render(); save();
+}
+
+loadSlots();
+</script>
+</body>
+</html>
