@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#0f172a">
+  <title>🅿️ 駐車場管理</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    :root {
+      --available: #22c55e;
+      --occupied: #ef4444;
+      --short-stay: #f59e0b;
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: #334155;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', sans-serif;
+      min-height: 100vh;
+      padding: 0 16px 40px;
+    }
+
+    header {
+      text-align: center;
+      padding: 28px 0 24px;
+    }
+
+    header h1 {
+      font-size: 30px;
+      font-weight: 900;
+      letter-spacing: 3px;
+    }
+
+    .sync-bar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      margin-top: 6px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--border);
+      flex-shrink: 0;
+    }
+    .dot.on { background: var(--available); box-shadow: 0 0 6px var(--available); }
+    .dot.err { background: var(--occupied); }
+
+    /* ── Grid ── */
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      max-width: 480px;
+      margin: 0 auto;
+    }
+
+    .card {
+      background: var(--card);
+      border-radius: 22px;
+      border: 2.5px solid var(--border);
+      padding: 24px 12px 20px;
+      min-height: 190px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      cursor: pointer;
+      position: relative;
+      overflow: hidden;
+      transition: transform 0.12s, box-shadow 0.12s;
+      user-select: none;
+    }
+
+    .card:active { transform: scale(0.95); }
+
+    .card.available {
+      border-color: var(--available);
+      box-shadow: 0 0 22px rgba(34,197,94,0.18);
+    }
+    .card.occupied {
+      border-color: var(--occupied);
+      box-shadow: 0 0 22px rgba(239,68,68,0.18);
+    }
+    .card.short-stay {
+      border-color: var(--short-stay);
+      box-shadow: 0 0 22px rgba(245,158,11,0.22);
+    }
+    .card.over-time {
+      border-color: var(--occupied);
+      box-shadow: 0 0 22px rgba(239,68,68,0.3);
+      animation: pulse-red 1.5s ease-in-out infinite;
+    }
+
+    @keyframes pulse-red {
+      0%,100% { box-shadow: 0 0 22px rgba(239,68,68,0.3); }
+      50%      { box-shadow: 0 0 36px rgba(239,68,68,0.6); }
+    }
+
+    .letter {
+      font-size: 58px;
+      font-weight: 900;
+      line-height: 1;
+    }
+    .card.available  .letter { color: var(--available); }
+    .card.occupied   .letter { color: var(--occupied); }
+    .card.short-stay .letter { color: var(--short-stay); }
+    .card.over-time  .letter { color: var(--occupied); }
+
+    .badge {
+      font-size: 14px;
+      font-weight: 700;
+      padding: 4px 14px;
+      border-radius: 999px;
+    }
+    .card.available  .badge { background: rgba(34,197,94,0.18);  color: var(--available); }
+    .card.occupied   .badge { background: rgba(239,68,68,0.18);  color: #fca5a5; }
+    .card.short-stay .badge { background: rgba(245,158,11,0.18); color: var(--short-stay); }
+    .card.over-time  .badge { background: rgba(239,68,68,0.18);  color: #fca5a5; }
+
+    .user-info {
+      text-align: center;
+      line-height: 1.6;
+    }
+    .user-name  { font-size: 15px; font-weight: 700; }
+    .start-time { font-size: 12px; color: var(--muted); }
+    .elapsed    { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+    .corner-tag {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 3px 8px;
+      border-radius: 999px;
+    }
+    .corner-tag.yellow { background: var(--short-stay); color: #000; }
+    .corner-tag.red    { background: var(--occupied);   color: #fff; }
+
+    /* ── Modal ── */
+    .overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.65);
+      z-index: 200;
+      align-items: flex-end;
+      justify-content: center;
+    }
+    .overlay.show { display: flex; }
+
+    .sheet {
+      background: var(--card);
+      border-radius: 24px 24px 0 0;
+      padding: 28px 22px 44px;
+      width: 100%;
+      max-width: 480px;
+      animation: slideUp 0.22s ease;
+    }
+
+    @keyframes slideUp {
+      from { transform: translateY(100%); }
+      to   { transform: translateY(0); }
+    }
+
+    .sheet h2 {
+      font-size: 20px;
+      font-weight: 800;
+      text-align: center;
+      margin-bottom: 20px;
+    }
+
+    .input-field {
+      width: 100%;
+      background: var(--bg);
+      border: 2px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      font-size: 16px;
+      color: var(--text);
+      outline: none;
+      margin-bottom: 14px;
+      font-family: inherit;
+    }
+    .input-field:focus { border-color: var(--available); }
+    .input-field.error { border-color: var(--occupied); }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: var(--bg);
+      padding: 14px 16px;
+      border-radius: 12px;
+      margin-bottom: 18px;
+      cursor: pointer;
+    }
+    .toggle-row input[type=checkbox] {
+      width: 22px;
+      height: 22px;
+      accent-color: var(--short-stay);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .toggle-label { font-size: 15px; font-weight: 600; }
+    .toggle-sub   { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    .info-box {
+      background: var(--bg);
+      border-radius: 14px;
+      padding: 18px;
+      text-align: center;
+      margin-bottom: 18px;
+    }
+    .info-name    { font-size: 24px; font-weight: 800; margin-bottom: 6px; }
+    .info-detail  { font-size: 13px; color: var(--muted); }
+    .info-elapsed { font-size: 18px; font-weight: 700; margin-top: 8px; font-variant-numeric: tabular-nums; }
+    .info-warn    { font-size: 13px; color: var(--occupied); margin-top: 6px; font-weight: 600; }
+    .info-hint    { font-size: 13px; color: var(--short-stay); margin-top: 4px; }
+
+    .btn {
+      width: 100%;
+      padding: 16px;
+      border-radius: 14px;
+      border: none;
+      font-size: 17px;
+      font-weight: 800;
+      cursor: pointer;
+      margin-bottom: 10px;
+      font-family: inherit;
+      transition: opacity 0.1s, transform 0.1s;
+    }
+    .btn:active { opacity: 0.8; transform: scale(0.98); }
+    .btn-green  { background: var(--available); color: #000; }
+    .btn-red    { background: var(--occupied);  color: #fff; }
+    .btn-gray   { background: var(--border);    color: var(--text); }
+
+    /* ── Setup banner ── */
+    #setupBanner {
+      display: none;
+      background: rgba(245,158,11,0.15);
+      border: 1.5px solid var(--short-stay);
+      border-radius: 14px;
+      padding: 16px;
+      margin: 0 auto 20px;
+      max-width: 480px;
+      font-size: 13px;
+      line-height: 1.7;
+      color: #fde68a;
+    }
+    #setupBanner strong { display: block; font-size: 15px; margin-bottom: 6px; }
+
+    /* ── Toast notification ── */
+    .toast {
+      position: fixed;
+      top: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-80px);
+      background: #1e293b;
+      border: 2px solid var(--available);
+      color: var(--text);
+      padding: 14px 22px;
+      border-radius: 16px;
+      font-size: 15px;
+      font-weight: 700;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+      z-index: 999;
+      transition: transform 0.3s cubic-bezier(0.34,1.56,0.64,1);
+      white-space: nowrap;
+      max-width: 90vw;
+      text-align: center;
+    }
+    .toast.show { transform: translateX(-50%) translateY(0); }
+    .toast.release { border-color: var(--muted); }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>🅿️ 駐車場</h1>
+  <div class="sync-bar">
+    <span class="dot" id="dot"></span>
+    <span id="syncText">接続中...</span>
+    <span id="updatedAt"></span>
+  </div>
+</header>
+
+<div id="setupBanner">
+  <strong>⚙️ Firebase の設定が必要です</strong>
+  index.html の <code>firebaseConfig</code> にプロジェクト情報を入力してください。<br>
+  詳しくは同梱の <code>SETUP.md</code> をご確認ください。
+</div>
+
+<div class="grid" id="grid"></div>
+
+<!-- Modal -->
+<div class="overlay" id="overlay">
+  <div class="sheet" id="sheet"></div>
+</div>
+
+<!-- Firebase v10 compat -->
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
+
+<script>
+// ============================================================
+//  ★ Firebase 設定 — SETUP.md の手順で取得した値に書き換える ★
+// ============================================================
+const firebaseConfig = {
+  apiKey:            "AIzaSyAL6bvRDP16AOW6jrHpMv7GTnJpZkJl4QE",
+  authDomain:        "parking-app-4d5a1.firebaseapp.com",
+  databaseURL:       "https://parking-app-4d5a1-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId:         "parking-app-4d5a1",
+  storageBucket:     "parking-app-4d5a1.firebasestorage.app",
+  messagingSenderId: "407976730173",
+  appId:             "1:407976730173:web:0cd4b1412d240c8dda9454"
+};
+// ============================================================
+
+const IS_CONFIGURED = !firebaseConfig.apiKey.startsWith("YOUR_");
+
+// 自分の操作と他人の操作を区別するためのID
+const SESSION_ID = Math.random().toString(36).slice(2);
+
+let db, parkingRef;
+let spots = {
+  A: { status: 'available', user: '', startTime: null, shortStay: false },
+  B: { status: 'available', user: '', startTime: null, shortStay: false },
+  C: { status: 'available', user: '', startTime: null, shortStay: false },
+  D: { status: 'available', user: '', startTime: null, shortStay: false },
+};
+let prevSpots = null;   // 直前の状態（変化検知用）
+let isFirstLoad = true; // 初回ロード時は通知しない
+let selectedId = null;
+let timerInterval = null;
+
+// ── Init ──────────────────────────────────────────────────
+if (!IS_CONFIGURED) {
+  document.getElementById('setupBanner').style.display = 'block';
+  document.getElementById('syncText').textContent = '未設定';
+  renderGrid();
+} else {
+  firebase.initializeApp(firebaseConfig);
+  db = firebase.database();
+  parkingRef = db.ref('parking');
+
+  db.ref('.info/connected').on('value', snap => {
+    const dot  = document.getElementById('dot');
+    const text = document.getElementById('syncText');
+    if (snap.val()) {
+      dot.className = 'dot on';
+      text.textContent = 'リアルタイム同期中';
+    } else {
+      dot.className = 'dot err';
+      text.textContent = 'オフライン';
+    }
+  });
+
+  parkingRef.on('value', snap => {
+    const data = snap.val() || {};
+
+    // 他のスタッフの操作を検知して通知
+    if (!isFirstLoad && prevSpots) {
+      ['A','B','C','D'].forEach(id => {
+        const prev = prevSpots[id];
+        const curr = data[id];
+        if (!prev || !curr) return;
+        const changed = prev.status !== curr.status;
+        const byOther = curr.sessionId !== SESSION_ID;
+        if (changed && byOther) {
+          playAlarm();
+          vibrateAlert();
+          showToast(id, curr);
+        }
+      });
+    }
+
+    // 状態を保存・更新
+    prevSpots = {};
+    ['A','B','C','D'].forEach(id => {
+      prevSpots[id] = data[id] ? { ...data[id] } : { status: 'available' };
+      if (data[id]) spots[id] = data[id];
+      else spots[id] = { status: 'available', user: '', startTime: null, shortStay: false };
+    });
+    isFirstLoad = false;
+
+    renderGrid();
+    startTimer();
+    const now = new Date();
+    document.getElementById('updatedAt').textContent =
+      `· ${now.getHours()}:${String(now.getMinutes()).padStart(2,'0')} 更新`;
+  }, () => {
+    document.getElementById('dot').className = 'dot err';
+    document.getElementById('syncText').textContent = '接続エラー';
+  });
+}
+
+// ── Sound & Vibration ────────────────────────────────────
+
+// 自分がタップしたときの軽い確認音
+function playTick() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc  = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(660, ctx.currentTime);
+    gain.gain.setValueAtTime(0.2, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.1);
+    osc.start(ctx.currentTime);
+    osc.stop(ctx.currentTime + 0.1);
+  } catch (_) {}
+}
+
+// 他のスタッフが操作したときの通知アラーム音
+function playAlarm() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    [0, 0.2, 0.4, 0.6].forEach(offset => {
+      const osc  = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(960, ctx.currentTime + offset);
+      osc.frequency.exponentialRampToValueAtTime(700, ctx.currentTime + offset + 0.17);
+      gain.gain.setValueAtTime(0.5, ctx.currentTime + offset);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + offset + 0.18);
+      osc.start(ctx.currentTime + offset);
+      osc.stop(ctx.currentTime + offset + 0.19);
+    });
+  } catch (_) {}
+}
+
+// 自分タップ：短いバイブ
+function vibrateTick() {
+  if (navigator.vibrate) navigator.vibrate([40]);
+}
+
+// 他スタッフ操作：しっかりしたバイブ（マナーモード対応）
+function vibrateAlert() {
+  if (navigator.vibrate) navigator.vibrate([200, 80, 200, 80, 200]);
+}
+
+// ── Toast（他スタッフ操作時の画面通知）────────────────
+function showToast(id, spot) {
+  const msg = spot.status === 'occupied'
+    ? `🅿️ ${id}  ${escHtml(spot.user)} さんが駐車開始`
+    : `🅿️ ${id}  空きになりました`;
+  const isRelease = spot.status !== 'occupied';
+
+  const el = document.createElement('div');
+  el.className = 'toast' + (isRelease ? ' release' : '');
+  el.textContent = msg;
+  document.body.appendChild(el);
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => el.classList.add('show'));
+  });
+  setTimeout(() => {
+    el.classList.remove('show');
+    setTimeout(() => el.remove(), 350);
+  }, 4000);
+}
+
+// ── Helpers ───────────────────────────────────────────────
+function elapsed(startTime) {
+  if (!startTime) return '';
+  const s = Math.floor((Date.now() - startTime) / 1000);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  if (h > 0) return `${h}時間 ${m}分`;
+  if (m > 0) return `${m}分 ${sec}秒`;
+  return `${sec}秒`;
+}
+
+function elapsedMin(startTime) {
+  return startTime ? (Date.now() - startTime) / 60000 : 0;
+}
+
+function formatStart(ts) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  return `${d.getHours()}:${String(d.getMinutes()).padStart(2,'0')} から`;
+}
+
+// ── Render ────────────────────────────────────────────────
+function cardClass(id) {
+  const s = spots[id];
+  if (s.status !== 'occupied') return 'card available';
+  if (id === 'A' && s.shortStay) {
+    return elapsedMin(s.startTime) < 30 ? 'card short-stay' : 'card over-time';
+  }
+  return 'card occupied';
+}
+
+function renderGrid() {
+  const grid = document.getElementById('grid');
+  grid.innerHTML = '';
+
+  ['A','B','C','D'].forEach(id => {
+    const s   = spots[id];
+    const occ = s.status === 'occupied';
+    const min = elapsedMin(s.startTime);
+    const isShortStay  = id === 'A' && occ && s.shortStay && min < 30;
+    const isOverTime   = id === 'A' && occ && s.shortStay && min >= 30;
+
+    const div = document.createElement('div');
+    div.className = cardClass(id);
+
+    const statusText = occ ? '使用中' : '空き';
+    let html = `
+      <div class="letter">${id}</div>
+      <div class="badge">${statusText}</div>
+    `;
+
+    if (occ) {
+      html += `
+        <div class="user-info">
+          <div class="user-name">${escHtml(s.user || '不明')}</div>
+          <div class="start-time">${formatStart(s.startTime)}</div>
+          <div class="elapsed" id="el-${id}">${elapsed(s.startTime)}</div>
+        </div>
+      `;
+    }
+
+    if (isShortStay) {
+      html += `<div class="corner-tag yellow">30分以内</div>`;
+    } else if (isOverTime) {
+      html += `<div class="corner-tag red">⚠ 超過中</div>`;
+    }
+
+    div.innerHTML = html;
+    div.addEventListener('click', () => onTap(id));
+    grid.appendChild(div);
+  });
+}
+
+function startTimer() {
+  if (timerInterval) clearInterval(timerInterval);
+  timerInterval = setInterval(() => {
+    ['A','B','C','D'].forEach(id => {
+      const s = spots[id];
+      if (s.status !== 'occupied') return;
+      const el = document.getElementById(`el-${id}`);
+      if (el) el.textContent = elapsed(s.startTime);
+
+      // Re-render A when crossing 30-min boundary
+      if (id === 'A' && s.shortStay) {
+        const m = elapsedMin(s.startTime);
+        if (m >= 30 && m < 30.017) renderGrid(); // ~1 second window
+      }
+    });
+  }, 1000);
+}
+
+function escHtml(str) {
+  return str.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+// ── Tap handler ───────────────────────────────────────────
+function onTap(id) {
+  selectedId = id;
+  playTick();
+  vibrateTick();
+  spots[id].status === 'available' ? showOccupySheet(id) : showReleaseSheet(id);
+}
+
+// ── Sheets ────────────────────────────────────────────────
+function showOccupySheet(id) {
+  const shortOpt = id === 'A' ? `
+    <label class="toggle-row" for="ssCheck">
+      <input type="checkbox" id="ssCheck">
+      <div>
+        <div class="toggle-label">⏱ 30分以内の短時間利用</div>
+        <div class="toggle-sub">オレンジ色で表示・30分超過でアラート</div>
+      </div>
+    </label>` : '';
+
+  setSheet(`
+    <h2>🅿️ ${id} を駐車開始</h2>
+    <input class="input-field" id="nameInput" type="text" placeholder="お名前を入力してください" maxlength="20" autocomplete="off">
+    ${shortOpt}
+    <button class="btn btn-green" onclick="occupySpot()">駐車開始</button>
+    <button class="btn btn-gray"  onclick="closeSheet()">キャンセル</button>
+  `);
+  setTimeout(() => { const n = document.getElementById('nameInput'); if(n) n.focus(); }, 280);
+}
+
+function showReleaseSheet(id) {
+  const s = spots[id];
+  const min = elapsedMin(s.startTime);
+  const isOverTime = id === 'A' && s.shortStay && min >= 30;
+
+  let extra = '';
+  if (id === 'A' && s.shortStay) {
+    extra = isOverTime
+      ? `<div class="info-warn">⚠️ 30分を超過しています</div>`
+      : `<div class="info-hint">⏱ 短時間利用中（30分以内）</div>`;
+  }
+
+  setSheet(`
+    <h2>🅿️ ${id} の状況</h2>
+    <div class="info-box">
+      <div class="info-name">${escHtml(s.user || '不明')}</div>
+      <div class="info-detail">${formatStart(s.startTime)}</div>
+      <div class="info-elapsed" id="modalElapsed">${elapsed(s.startTime)}</div>
+      ${extra}
+    </div>
+    <button class="btn btn-red"  onclick="releaseSpot()">駐車終了</button>
+    <button class="btn btn-gray" onclick="closeSheet()">閉じる</button>
+  `);
+
+  // Keep elapsed updating while sheet is open
+  const tick = setInterval(() => {
+    const el = document.getElementById('modalElapsed');
+    if (!el) { clearInterval(tick); return; }
+    el.textContent = elapsed(spots[id].startTime);
+  }, 1000);
+}
+
+function setSheet(html) {
+  document.getElementById('sheet').innerHTML = html;
+  document.getElementById('overlay').classList.add('show');
+}
+
+// ── Actions ───────────────────────────────────────────────
+function occupySpot() {
+  const inp  = document.getElementById('nameInput');
+  const name = inp.value.trim();
+  if (!name) {
+    inp.classList.add('error');
+    inp.placeholder = '名前を入力してください';
+    inp.focus();
+    return;
+  }
+  const ssCheck  = document.getElementById('ssCheck');
+  const shortStay = ssCheck ? ssCheck.checked : false;
+  const update = { status: 'occupied', user: name, startTime: Date.now(), shortStay, sessionId: SESSION_ID };
+
+  if (IS_CONFIGURED) {
+    parkingRef.child(selectedId).set(update);
+  } else {
+    spots[selectedId] = update;
+    renderGrid();
+    startTimer();
+  }
+  closeSheet();
+}
+
+function releaseSpot() {
+  const update = { status: 'available', user: '', startTime: null, shortStay: false, sessionId: SESSION_ID };
+  if (IS_CONFIGURED) {
+    parkingRef.child(selectedId).set(update);
+  } else {
+    spots[selectedId] = update;
+    renderGrid();
+  }
+  closeSheet();
+}
+
+function closeSheet() {
+  document.getElementById('overlay').classList.remove('show');
+  selectedId = null;
+}
+
+document.getElementById('overlay').addEventListener('click', e => {
+  if (e.target === document.getElementById('overlay')) closeSheet();
+});
+
+// Initial render (demo mode)
+if (!IS_CONFIGURED) {
+  renderGrid();
+  startTimer();
+}
+</script>
+</body>
+</html>
